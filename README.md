@@ -133,8 +133,18 @@ TELEGRAM_API_ID=your_numeric_app_id
 TELEGRAM_ALLOWED_CHATS=123456789,-1001234567890
 ```
 
-The server reads both at startup. Members of the `docker` group can see
-them with `docker inspect`. Restart the container after changing the scope.
+The server reads both at startup. Docker reads `--env-file` and Compose
+`env_file` only when it creates the container. After changing the file, run
+`docker compose up -d`, which recreates the container; `docker restart`
+keeps the old values. Members of the `docker` group can see these values
+with `docker inspect`.
+
+To make a plain restart pick up a new scope, for example when another tool
+rewrites the allowlist, mount the file's directory and name the file in
+`TELEGRAM_ENV_FILE`. The image entrypoint reads that file on every start.
+It accepts only `TELEGRAM_API_ID` and `TELEGRAM_ALLOWED_CHATS` lines, and
+its values replace the container's. If the file is missing or unreadable,
+the container does not start.
 
 With Compose, from the repository root:
 
@@ -147,15 +157,20 @@ docker compose run --rm readtg login        # first time only, in a terminal
 docker compose up -d
 ```
 
-With `docker run`, mounting an existing host state directory:
+With `docker run`, mounting an existing host state directory and loading
+the settings on each start:
 
 ```sh
 docker run -d --name readtg --network host --restart unless-stopped \
   --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-  --env-file ~/.config/telegram-reader.env \
   --mount type=bind,src="${XDG_DATA_HOME:-$HOME/.local/share}/telegram-reader-mcp",dst=/data \
+  --mount type=bind,src="$HOME/.config/telegram-reader",dst=/config,readonly \
+  -e TELEGRAM_ENV_FILE=/config/telegram.env \
   telegram-reader-mcp:local
 ```
+
+After editing `~/.config/telegram-reader/telegram.env`, run
+`docker restart readtg`.
 
 To sign in, or to run the `chats` operator command, stop the server
 container first. Then run a one-off container with the same mount and env

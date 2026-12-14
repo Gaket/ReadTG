@@ -22,14 +22,16 @@ RUN groupadd --gid "$GID" readtg \
     && install -d -m 0700 -o "$UID" -g "$GID" /data
 COPY --from=build /usr/local/bin/telegram-reader-mcp /usr/local/bin/telegram-reader-mcp
 COPY docker/healthcheck.sh /usr/local/bin/readtg-healthcheck
+COPY docker/entrypoint.sh /usr/local/bin/readtg-entrypoint
 
 # Chat access stays closed unless TELEGRAM_ALLOWED_CHATS is set at run time
-# (a chat ID list, or `all`). The server still binds only to 127.0.0.1.
+# (a chat ID list, or `all`), directly or through TELEGRAM_ENV_FILE. The
+# server still binds only to 127.0.0.1.
 ENV TELEGRAM_READER_DIR=/data \
     TELEGRAM_ALLOWED_CHATS=closed
 USER ${UID}:${GID}
 VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
     CMD ["readtg-healthcheck"]
-ENTRYPOINT ["telegram-reader-mcp"]
+ENTRYPOINT ["readtg-entrypoint"]
 CMD ["serve"]
