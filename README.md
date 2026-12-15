@@ -99,6 +99,93 @@ client can reconnect and make its next authenticated call on a new connection.
 To install the agent skill, copy `skills/telegram-reader` into
 `$CODEX_HOME/skills/` (or `~/.codex/skills/` if unset).
 
+## Run with Docker
+
+The `Dockerfile` builds a release binary and copies it into a slim Debian
+image. The server runs as a non-root user, keeps its state in the `/data`
+volume, and starts with `telegram-reader-mcp serve`. `compose.yaml` is an
+example that restarts the container unless you stop it.
+
+The container keeps the same limits as a local install:
+
+- **Loopback only.** The server binds to `127.0.0.1` and checks the `Host`
+  header, so the container uses the host's network (`network_mode: host`,
+  or `--network host`) instead of a published port. Nothing listens on
+  other interfaces. Host networking requires Docker on Linux.
+- **Closed by default.** The image sets `TELEGRAM_ALLOWED_CHATS=closed`.
+  Chat access opens only when you set it at run time, to a chat ID list or
+  to `all`. This differs from a local install, where an unset value opens
+  all chats after a verified sign-in.
+
+The state directory and its files must belong to the user inside the
+container and keep their private modes (`0700` and `0600`). The image user
+is UID and GID 10001 unless you build it with your own IDs. Build with your
+IDs to reuse a state directory from the host:
+
+```sh
+docker build --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" -t telegram-reader-mcp:local .
+```
+
+Put the settings in an env file with mode `0600`:
+
+```sh
+TELEGRAM_API_ID=your_numeric_app_id
+TELEGRAM_ALLOWED_CHATS=123456789,-1001234567890
+```
+
+The server reads both at startup. Docker reads `--env-file` and Compose
+`env_file` only when it creates the container. After changing the file, run
+`docker compose up -d`, which recreates the container; `docker restart`
+keeps the old values. Members of the `docker` group can see these values
+with `docker inspect`.
+
+To make a plain restart pick up a new scope, for example when another tool
+rewrites the allowlist, mount the file's directory and name the file in
+`TELEGRAM_ENV_FILE`. The image entrypoint reads that file on every start.
+It accepts only `TELEGRAM_API_ID` and `TELEGRAM_ALLOWED_CHATS` lines, and
+its values replace the container's. If the file is missing or unreadable,
+the container does not start.
+
+With Compose, from the repository root:
+
+```sh
+install -d -m 700 state                     # or set READTG_STATE_DIR
+install -m 600 /dev/null telegram.env       # or set READTG_ENV_FILE; add the settings above
+export READTG_UID="$(id -u)" READTG_GID="$(id -g)"
+docker compose build
+docker compose run --rm readtg login        # first time only, in a terminal
+docker compose up -d
+```
+
+With `docker run`, mounting an existing host state directory and loading
+the settings on each start:
+
+```sh
+docker run -d --name readtg --network host --restart unless-stopped \
+  --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  --mount type=bind,src="${XDG_DATA_HOME:-$HOME/.local/share}/telegram-reader-mcp",dst=/data \
+  --mount type=bind,src="$HOME/.config/telegram-reader",dst=/config,readonly \
+  -e TELEGRAM_ENV_FILE=/config/telegram.env \
+  telegram-reader-mcp:local
+```
+
+After editing `~/.config/telegram-reader/telegram.env`, run
+`docker restart readtg`.
+
+To sign in, or to run the `chats` operator command, stop the server
+container first. Then run a one-off container with the same mount and env
+file, with `--rm -it` in place of `-d` and `--restart`, and `login` or `chats`
+after the image name.
+
+Like a local server, the container creates `mcp-token` in the state
+directory. Agents on the host read it from there as described under
+[Connect local agents](#connect-local-agents).
+
+The image health check sends one request without a token to
+`http://127.0.0.1:8173/mcp` (or `TELEGRAM_MCP_PORT`) and expects `401`.
+It makes no Telegram request. `docker ps` shows the container as healthy
+once the server answers.
+
 ## Tools
 
 | Tool | Inputs | Defaults and limits |

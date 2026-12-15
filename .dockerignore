@@ -1,0 +1,6 @@
+# Send only what the build needs. Sessions, tokens and env files stay out.
+*
+!Cargo.toml
+!Cargo.lock
+!src/
+!docker/

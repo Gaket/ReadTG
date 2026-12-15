@@ -6,3 +6,7 @@
 
 # Local MCP bearer token
 mcp-token
+
+# Docker example state
+/state/
+/telegram.env

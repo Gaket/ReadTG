@@ -1,0 +1,37 @@
+# Example: run the reader as a long-lived container.
+#
+#   install -d -m 700 state
+#   install -m 600 /dev/null telegram.env   # then add TELEGRAM_API_ID and TELEGRAM_ALLOWED_CHATS
+#   export READTG_UID="$(id -u)" READTG_GID="$(id -g)"
+#   docker compose build
+#   docker compose run --rm readtg login    # first time only, in a terminal
+#   docker compose up -d
+#
+# See "Run with Docker" in README.md.
+name: readtg
+services:
+  readtg:
+    build:
+      context: .
+      args:
+        UID: ${READTG_UID:-10001}
+        GID: ${READTG_GID:-10001}
+    image: telegram-reader-mcp:local
+    container_name: readtg
+    # The server binds to IPv4 loopback and checks the Host header, so it
+    # shares the host's network stack instead of publishing a port.
+    network_mode: host
+    restart: unless-stopped
+    # TELEGRAM_API_ID=...
+    # TELEGRAM_ALLOWED_CHATS=closed | all | comma-separated chat IDs
+    # Without TELEGRAM_ALLOWED_CHATS the image default keeps chat access closed.
+    env_file:
+      - ${READTG_ENV_FILE:-./telegram.env}
+    volumes:
+      # Owned by READTG_UID with mode 0700; holds account.session and mcp-token.
+      - type: bind
+        source: ${READTG_STATE_DIR:-./state}
+        target: /data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
